@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>行為小測驗 — 範例</title>
+  <style>
+    :root{--bg:#fafafa;--card:#fff;--accent:#3b82f6;--muted:#666}
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font-family: system-ui,-apple-system,"Helvetica Neue","Noto Sans TC",Arial;
+      background:var(--bg);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:24px;
+    }
+    .wrap{
+      width:100%;
+      max-width:920px;
+      background:var(--card);
+      border-radius:12px;
+      box-shadow:0 6px 30px rgba(0,0,0,0.08);
+      padding:28px;
+    }
+    .top{
+      display:flex;
+      gap:12px;
+      align-items:center;
+      justify-content:space-between;
+      margin-bottom:18px;
+    }
+    .title{font-size:20px; font-weight:600}
+    .small{font-size:13px; color:var(--muted)}
+    .progress-wrap{margin-bottom:18px}
+    .bar{height:10px;background:#eee;border-radius:8px;overflow:hidden}
+    .bar > i{display:block;height:100%;background:var(--accent);width:0%}
+    .question{font-size:18px;margin-bottom:14px}
+    .options{display:grid;gap:10px}
+    .opt{
+      padding:12px 14px;
+      background:#f7f7f7;
+      border-radius:10px;
+      border:1px solid transparent;
+      text-align:left;
+      cursor:pointer;
+      transition:all .12s;
+    }
+    .opt:hover{transform:translateY(-3px)}
+    .opt:active{transform:translateY(0)}
+    .footer{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+    button{cursor:pointer;padding:10px 14px;border-radius:8px;border:0;background:var(--accent);color:#fff}
+    .ghost{background:#fff;color:var(--accent);border:1px solid var(--accent)}
+    .result{padding:18px;background:#f3f4f6;border-radius:10px}
+    @media (max-width:600px){
+      .wrap{padding:18px}
+      .title{font-size:18px}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="app" role="application" aria-live="polite">
+    <div class="top">
+      <div>
+        <div class="title">行為小測驗 範例</div>
+        <div class="small">測驗主題：假性同意（可編輯題庫）</div>
+      </div>
+      <div class="small" id="progressText">0 / 0</div>
+    </div>
+
+    <div class="progress-wrap">
+      <div class="bar" aria-hidden><i id="barFill"></i></div>
+    </div>
+
+    <div id="mainArea">
+      <!-- 啟動音效提示 -->
+      <div id="audioStart" style="margin-bottom:12px;">
+        <button id="startAudioBtn" class="ghost">點我啟動音效與開始體驗</button>
+      </div>
+
+      <!-- 題目區 -->
+      <div id="quizArea" style="display:none;">
+        <div class="question" id="qText"></div>
+        <div class="options" id="opts"></div>
+        <div class="footer">
+          <button id="nextBtn" style="display:none">下一題</button>
+          <button id="restartBtn" class="ghost" style="display:none">再一次</button>
+        </div>
+      </div>
+
+      <!-- 結果 -->
+      <div id="resultArea" style="display:none;" class="result">
+        <h3 id="resultTitle">測驗結果</h3>
+        <p id="resultBody"></p>
+        <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+          <button id="shareBtn">分享結果</button>
+          <button id="copyLinkBtn" class="ghost">複製連結</button>
+          <button id="toStartBtn" class="ghost">回到開始</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- audio 檔請放同資料夾並命名 ambient.mp3（或改 src） -->
+    <audio id="bgAudio" src="ambient.mp3" preload="none"></audio>
+  </div>
+
+  <script>
+    // ====== 題庫（直接調整這個陣列） ======
+    const questions = [
+      { q: "你會在註冊前讀條款嗎？", a: ["會", "通常不會", "只看重要段落"], score: [1,0,0] },
+      { q: "你會為了快速註冊勾選全部同意嗎？", a: ["會", "不會", "視情況"], score: [0,1,0] },
+      { q: "你是否知道自己的資料如何被使用？", a: ["知道", "不太清楚", "完全不知道"], score: [1,0,0] }
+    ];
+    // =======================================
+
+    // DOM
+    const startAudioBtn = document.getElementById('startAudioBtn');
+    const audioStart = document.getElementById('audioStart');
+    const bgAudio = document.getElementById('bgAudio');
+    const quizArea = document.getElementById('quizArea');
+    const qText = document.getElementById('qText');
+    const opts = document.getElementById('opts');
+    const barFill = document.getElementById('barFill');
+    const progressText = document.getElementById('progressText');
+    const resultArea = document.getElementById('resultArea');
+    const resultTitle = document.getElementById('resultTitle');
+    const resultBody = document.getElementById('resultBody');
+    const restartBtn = document.getElementById('restartBtn');
+    const shareBtn = document.getElementById('shareBtn');
+    const copyLinkBtn = document.getElementById('copyLinkBtn');
+    const toStartBtn = document.getElementById('toStartBtn');
+    const nextBtn = document.getElementById('nextBtn');
+
+    let step = 0;
+    let totalScore = 0;
+    const totalQ = questions.length;
+
+    function renderProgress() {
+      const pct = Math.round((step / totalQ) * 100);
+      barFill.style.width = pct + '%';
+      progressText.textContent = `${step} / ${totalQ}`;
+    }
+
+    function showQuestion() {
+      quizArea.style.display = 'block';
+      resultArea.style.display = 'none';
+      restartBtn.style.display = 'none';
+      nextBtn.style.display = 'none';
+
+      const cur = questions[step];
+      qText.textContent = cur.q;
+      opts.innerHTML = '';
+      cur.a.forEach((optText, idx) => {
+        const b = document.createElement('button');
+        b.className = 'opt';
+        b.type = 'button';
+        b.textContent = optText;
+        b.onclick = () => {
+          // 增加分數
+          const add = (cur.score && cur.score[idx]) ? cur.score[idx] : 0;
+          totalScore += add;
+          // 簡單點擊反饋
+          b.style.borderColor = '#111';
+          // 下一題或顯示結果
+          if (step < totalQ - 1) {
+            step++;
+            renderProgress();
+            // 延遲一點給使用者看到反饋
+            setTimeout(showQuestion, 220);
+          } else {
+            // 完成
+            renderProgress();
+            setTimeout(showResult, 220);
+          }
+        };
+        opts.appendChild(b);
+      });
+    }
+
+    function showResult() {
+      quizArea.style.display = 'none';
+      resultArea.style.display = 'block';
+      restartBtn.style.display = 'inline-block';
+      nextBtn.style.display = 'none';
+
+      // 簡單分數判斷（可改成更複雜的規則）
+      const pct = Math.round((totalScore / totalQ) * 100);
+      if (pct >= 60) {
+        resultTitle.textContent = '你比較重視同意細節';
+        resultBody.textContent = `你的得分 ${totalScore}，表示你會比較注意條款內容，能降低被假性同意影響的機率。`;
+      } else {
+        resultTitle.textContent = '你可能容易同意但沒仔細看條款';
+        resultBody.textContent = `你的得分 ${totalScore}，建議多留意隱私與授權項目，避免無感授權。`;
+      }
+    }
+
+    function restart() {
+      step = 0;
+      totalScore = 0;
+      renderProgress();
+      quizArea.style.display = 'none';
+      resultArea.style.display = 'none';
+      audioStart.style.display = 'block';
+      if (!bgAudio.paused) bgAudio.pause();
+    }
+
+    // 開始按鈕（必須 user gesture 才能播放音效）
+    startAudioBtn.addEventListener('click', () => {
+      bgAudio.play().catch(()=>{ /* play blocked */ });
+      audioStart.style.display = 'none';
+      step = 0;
+      totalScore = 0;
+      renderProgress();
+      showQuestion();
+    });
+
+    restartBtn.addEventListener('click', restart);
+    toStartBtn.addEventListener('click', restart);
+
+    // 分享功能：行動裝置優先使用 navigator.share，否則複製連結
+    shareBtn.addEventListener('click', async () => {
+      const resultText = resultTitle.textContent + ' — ' + resultBody.textContent;
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: '我的測驗結果', text: resultText, url: location.href });
+        } catch (e) {
+          alert('分享被取消或不支援');
+        }
+      } else {
+        // fallback: copy to clipboard
+        copyToClipboard(location.href);
+        alert('連結已複製，可貼到社群分享');
+      }
+    });
+
+    copyLinkBtn.addEventListener('click', () => {
+      copyToClipboard(location.href);
+      alert('已複製連結：' + location.href);
+    });
+
+    function copyToClipboard(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+    }
+
+    // 初始化
+    renderProgress();
+
+    // 若希望自動以 full-height 顯示，可在 iframe 中用 CSS，或 host page 設定高度
+    // 使用說明：
+    // - 把此檔（index.html）與 ambient.mp3（可選）放同資料夾上傳到 Netlify / Vercel / GitHub Pages
+    // - 拿到網址後，在 Framer 使用 Embed 元件或 <iframe src="..."></iframe> 嵌入
+  </script>
+</body>
+</html>
